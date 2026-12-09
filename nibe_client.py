@@ -1,9 +1,15 @@
 """myUplink API client - OAuth token handling plus hot water temperature lookup.
 
-Relies on an existing refresh token at <config dir>/tokens.json (obtained via
-the browser login flow in scripts/nibe_login.py) so this module only ever
-needs to hit the token-refresh endpoint, never the interactive authorization
-flow.
+Authenticates with the OAuth client-credentials grant: the client_id and
+client_secret in <config dir>/config.json are all it needs. No refresh token,
+no browser login, nothing that expires on its own.
+
+It used to depend on a refresh token from the browser login in
+scripts/nibe_login.py. On 2026-12-03 myUplink stopped honouring that token
+(invalid_grant) and the authorize endpoint started rejecting the login with
+invalid_request, so the page showed "Ingen kontakt" until somebody noticed.
+Client credentials still see the same system and points, and have no such
+failure mode. scripts/nibe_login.py is still handy for --list.
 
 The config dir defaults to ~/.config/myuplink and can be overridden with the
 MYUPLINK_CONFIG_DIR environment variable (the Docker container mounts it at
@@ -37,7 +43,6 @@ REQUEST_TIMEOUT_SECONDS = 20
 
 CONFIG_DIR = os.environ.get("MYUPLINK_CONFIG_DIR") or os.path.expanduser("~/.config/myuplink")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
-TOKENS_PATH = os.path.join(CONFIG_DIR, "tokens.json")
 
 DEFAULT_HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -81,41 +86,34 @@ def http_request(url, data=None, headers=None, method=None):
         ) from e
 
 
-def refresh(client_id, client_secret, tokens):
-    status, body = http_request(
-        f"{API_BASE}/oauth/token",
-        data={
-            "grant_type": "refresh_token",
-            "refresh_token": tokens["refresh_token"],
-            "client_id": client_id,
-            "client_secret": client_secret,
-        },
-        headers={"Content-Type": "application/x-www-form-urlencoded"},
-    )
-    if status != 200:
-        return None
-    body["obtained_at"] = time.time()
-    save_json(TOKENS_PATH, body)
-    return body
+SCOPES = "READSYSTEM"
+
+# Access tokens live an hour. Kept in memory only: getting a new one costs a
+# single request and needs nothing from disk but config.json.
+_token = {"access_token": None, "expires_at": 0.0}
 
 
 def get_access_token(client_id, client_secret):
-    tokens = load_json(TOKENS_PATH)
-    if not tokens:
+    if _token["access_token"] and time.time() < _token["expires_at"] - 60:
+        return _token["access_token"]
+    status, body = http_request(
+        f"{API_BASE}/oauth/token",
+        data={
+            "grant_type": "client_credentials",
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "scope": SCOPES,
+        },
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    if status != 200 or "access_token" not in body:
         raise RuntimeError(
-            f"No cached tokens at {TOKENS_PATH}. Run "
-            "scripts/nibe_login.py once on the host to log in first."
+            f"myUplink token request failed ({status}): {body}. Check "
+            f"client_id/client_secret in {CONFIG_PATH} against dev.myuplink.com."
         )
-    age = time.time() - tokens.get("obtained_at", 0)
-    if age < tokens.get("expires_in", 0) - 60:
-        return tokens["access_token"]
-    refreshed = refresh(client_id, client_secret, tokens)
-    if not refreshed:
-        raise RuntimeError(
-            "Token refresh failed - refresh token may be revoked/expired. "
-            "Rerun scripts/nibe_login.py on the host to reauthenticate."
-        )
-    return refreshed["access_token"]
+    _token["access_token"] = body["access_token"]
+    _token["expires_at"] = time.time() + body.get("expires_in", 3600)
+    return _token["access_token"]
 
 
 def api_get(path, token):

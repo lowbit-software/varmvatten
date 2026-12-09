@@ -73,34 +73,27 @@ varmvatten/
 3. **Docker** with the Compose plugin.
 4. A domain managed in **Cloudflare** for the public hostname.
 
-### One-time myUplink login
+### myUplink credentials
 
-Authentication and the initial browser login are handled by
-`scripts/nibe_login.py` (stdlib only, no dependencies). First create
-`~/.config/myuplink/config.json` with your API application's credentials
-(and `chmod 600` it):
+Create `~/.config/myuplink/config.json` with your API application's
+credentials from <https://dev.myuplink.com> (and `chmod 600` it):
 
 ```json
 { "client_id": "...", "client_secret": "..." }
 ```
 
-Then run the script once on the host:
+That is all the web app needs. It authenticates with the OAuth
+client-credentials grant, so there is no browser login and no refresh token
+to expire. (It used to use a refresh token from a browser login; myUplink
+stopped honouring that on 2026-12-03 and the page sat on "Ingen kontakt".)
+
+`scripts/nibe_login.py` still does the old browser login, and is useful for
+`--list`, which dumps every data point your device exposes so you can verify
+the hot-water parameter ID for your model:
 
 ```bash
 python3 scripts/nibe_login.py --list
 ```
-
-It prints an authorization URL — open it, log in, approve the scopes, then
-paste the resulting redirect URL back into the terminal. This writes a
-cached refresh token to `~/.config/myuplink/tokens.json`. As a bonus,
-`--list` dumps every data point your device exposes, so you can verify the
-hot-water parameter ID for your model.
-
-The web app mounts that config directory read/write (at `/config` inside
-the container) and only ever needs to **refresh** the token from then on —
-it never does an interactive login itself. If the refresh token is ever
-revoked (e.g. long disuse), rerun the login script on the host to
-re-authenticate.
 
 > Note: the myUplink token endpoint sits behind Cloudflare bot protection,
 > so requests must send a browser-like `User-Agent` (already handled in
@@ -114,7 +107,7 @@ re-authenticate.
 { "client_id": "...", "client_secret": "..." }
 ```
 
-(Optionally add `"redirect_uri": "..."` if your registered redirect URI
+(For `scripts/nibe_login.py` only: add `"redirect_uri": "..."` if your registered redirect URI
 differs from the default `http://localhost:8080/callback`.)
 
 `.env` in this repo — copy `.env.example`, fill in, `chmod 600 .env`:

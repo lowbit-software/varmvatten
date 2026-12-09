@@ -192,8 +192,8 @@ as `Running`.
   deploy, when there is no known-good digest yet. The stack is down; fix
   forward or run the dev overlay.
 - **`ROLLBACK FAILED`** — the old image is unhealthy too, so the cause is
-  environmental (missing `~/.config/myuplink/tokens.json`, expired NIBE refresh
-  token, port conflict) rather than the new build. Check
+  environmental (missing or wrong `~/.config/myuplink/config.json`, port
+  conflict) rather than the new build. Check
   `docker compose logs webapp`.
 - **Timer silently not running** — almost always `enable-linger`. Check with
   `loginctl show-user jonas | grep Linger`.

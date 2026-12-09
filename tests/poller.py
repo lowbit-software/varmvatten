@@ -23,10 +23,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 CONFIG = tempfile.mkdtemp(prefix="varmvatten-test-")
 os.environ["MYUPLINK_CONFIG_DIR"] = CONFIG
 json.dump({"client_id": "x", "client_secret": "y"}, open(f"{CONFIG}/config.json", "w"))
-json.dump(
-    {"access_token": "t", "expires_in": 99999, "obtained_at": time.time()},
-    open(f"{CONFIG}/tokens.json", "w"),
-)
 
 import nibe_client  # noqa: E402  (must follow MYUPLINK_CONFIG_DIR)
 
