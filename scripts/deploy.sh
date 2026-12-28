@@ -107,9 +107,34 @@ new_ref="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{e
 
 current_ref="$(read_state)"
 
-if [ "$new_ref" = "$current_ref" ] && [ -n "$(compose ps -q --status running webapp 2>/dev/null)" ]; then
-  log "already on $new_ref, nothing to do"
-  exit 0
+# Services compose defines that are not running right now. `restart:` only
+# revives a container that has run at least once: one that a failed `up` left
+# in "created" stays down until something starts it. That is how
+# extendago-sync's tunnel stayed down for 41 hours (Error 1033) on 2026-12-26.
+not_running() {
+  local running
+  running="$(compose ps --services --status running 2>/dev/null || true)"
+  compose config --services 2>/dev/null | grep -vxF -f <(printf '%s\n' "$running") || true
+}
+
+if [ "$new_ref" = "$current_ref" ]; then
+  down="$(not_running | tr '\n' ' ')"
+  if [ -z "$down" ]; then
+    log "already on $new_ref, nothing to do"
+    exit 0
+  fi
+  # Same image, so this is a repair, not a release: start what is down and
+  # never quarantine or roll back the image this host already runs. If it
+  # still fails, the next tick tries again.
+  log "already on $new_ref, but not running: ${down}-- starting them"
+  if bring_up; then
+    log "repaired: every service is running and healthy on $new_ref"
+    rm -f "$QUARANTINE_FILE"
+    exit 0
+  fi
+  compose ps -a >&2 || true
+  compose logs --tail 40 >&2 || true
+  fail "repair failed: the stack is not healthy on $new_ref, retrying next tick"
 fi
 
 # A digest that already failed here stays quarantined until a different one is
